@@ -1330,6 +1330,7 @@ body.fs-mode #backupDueBanner { display: none; }
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.25/jspdf.plugin.autotable.min.js"></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
 <div id="splashScreen">
@@ -1697,8 +1698,17 @@ body.fs-mode #backupDueBanner { display: none; }
         </div>
 
         <div id="cloudSetupWarning" class="cloud-warning hidden">
-          ⚠️ Google Drive abhi configure nahi hua. App developer ko Service Account email, private key aur Folder ID is file mein set karna hoga (neeche config dekhein).
+          ⚠️ Google Drive abhi configure nahi hua. App developer ko OAuth Client ID aur Folder ID is file mein set karna hoga (neeche config dekhein).
         </div>
+
+        <div class="cloud-row">
+          <div class="cloud-status">
+            <span>Google account:</span>
+            <span id="cloudSignInStatus" class="role-badge unset">Not signed in</span>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="cloudSignInBtn">Sign in with Google</button>
+        </div>
+        <p class="hint">Har device par ek dafa apne school ke Gmail se sign in karein — backup usi Google account ki Drive mein jayega.</p>
 
         <p class="hint" style="margin-top:10px;">Last cloud backup: <strong id="cloudLastBackupLabel">Never</strong></p>
 
@@ -11771,121 +11781,88 @@ const BackupUI = (() => {
    card shows a setup warning and stays disabled — nothing else in
    the app is affected.
    ============================================================ */
-const GOOGLE_SERVICE_ACCOUNT_EMAIL = 'cgs-backup-125@focus-standard-503209-n0.iam.gserviceaccount.com';
-const GOOGLE_PRIVATE_KEY_PEM = `-----BEGIN PRIVATE KEY-----
-MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQCYKBAxiA07oBZ9
-r+JHQZ4PqB5dVKFNBT126Yolx5jiI0+OocAO5A1DyEQxs13vw9j/12l17waEiu4k
-cJn/rZjLjUUq//6NwWcZ3MjdPQMYIHOZFZAluKo9b2C2AaxxyRHYnH/iSIkV7p/2
-OXNny99PNY++/pAQsrkRRUZqFEHy26CyZEprv5kvX8mdWHQTjg+slnGQMiZJaYVa
-zTd3G0y3GhoWr3LKzFtYcH6XlUV/Rs5w9d5lkIBBkC89oGuWUUgDmY9htt2PLfTE
-3Ta7BuWS/yBidhCn7FRM9kPHCtT+EtynuJyTQbvPY8xr1EYE5Xa9IxRua8gYQkN0
-UK2TdwWjAgMBAAECggEAA1E+lJFOg/sji4lnAv4h0hT+1sTwu+1wdnr1A9L+ggjR
-Vl8LSlobp+3P2j2M5C7HgdNSfZblYcSv8+0mRT9ciSy55HnTNPW2OgeNarVrQdn6
-IhZNaNLYc1gpc1eOkhSFCs1ljYbewbLMwE747E2OdkR/09DGKZub7elSvtXnX+ar
-DayNh85JGoKucqj9jDx81hfuEYP+XKP+5kK3P9QjUGh4bq4kTH8MSt5KsDBmZPRv
-EXfs0EKrjv+DT66UZLxA3ppfOdHnk/TF27jR21LfjaeyJd498Wmq+rXIM1k1jssi
-r6KEXsGCfII9eNnQoAS6SR+97bUFS+dgvGHbT6RsMQKBgQDFwNbk7YlwN/7W/E/D
-XXJ3xw7+SEnfefPfohlkXhgG5H9wKTup8GYexu1FXAFzgSlS8TImX33HBXBW0K1C
-KsZSmyoY/ABeIm/aWaDndB1ppAWxxZaMqCXL+hcCsfNdrdLmyJ/I+M/zcXuZbN9N
-kPTR2JqWXYXOyygJckbhCo3UrQKBgQDE+Ri5VCqiCoLRN7wf1E2rZe3nOP//2aIp
-l3Jjtq9FNoOUh2EhMdibVezoUWTgizMHeCn/JO5B+JESq5MQqiJlxQUe7koVVVZS
-1/6meoi7XYZxqO9rFJO7s6NNKla6UgUIKWnpB0ug5W4DPsPEx/S8alaZPn3uFBwb
-vyElLtA9jwKBgHjIG3ifjH459TCh0qXkgXGe5w1wYY5ZEhbZDuE6hzpOfXen94UI
-C5dosKrYUxqVHQRHxPWjBVN1gvPDaM8tCQyTMNcps5/LML4QWDKFvSE0yTWXFSi7
-2roG+d7viVECRfonN1Csh3aNLYy77neVvbIdte15Ga0AcGe0oI36wD3RAoGBALzJ
-Nl4igj4OrvURYzhqhgq5xfvwkMRKdfdBFTzm0jQXHKPV4U0sdjvjbg34PSRNphoJ
-nM7TOZx3PaxUT78QIanC3LaZkt3BjdwW8xXiqXxTFlGHpfjOnw2vDdwesUMg63u4
-Ha9f86eBXiC0HnRTZYjUrq1vzMjL82jQllcJ+EKXAoGBALJeJMge7Ppd8tYlnxHP
-qnA4IMFhLe98Bd6bv0V5oUYcp3taKAS/XVj7YIwk3bintHnz6g5hTMGGmgBgblpF
-0jTfjGhzZSSB2Um9uJeGF9E2EKEVc56Gy3picKo0Da1GznN+XCYJW8xsQsoQMEOS
-VbUPqJ7DKHqmZbZFbQskp35g
------END PRIVATE KEY-----
-`;
+const GOOGLE_OAUTH_CLIENT_ID = '1099157820837-6ri4v0f6mn4e08rj13t4p9rmvm5rjphb.apps.googleusercontent.com';
 const GOOGLE_DRIVE_FOLDER_ID = '1TfXMVJuwDtWz3SqnLKTJ5Mmul6rP6dC0';
 const GOOGLE_DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
-const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const GOOGLE_DRIVE_API = 'https://www.googleapis.com/drive/v3';
 const GOOGLE_DRIVE_UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3';
 
 const CloudBackupUI = (() => {
   let cachedToken = null; // { token, exp }
-  let cachedKey = null; // CryptoKey
 
   function isConfigured() {
     return !!(
-      window.crypto &&
-      window.crypto.subtle &&
-      GOOGLE_SERVICE_ACCOUNT_EMAIL &&
-      GOOGLE_SERVICE_ACCOUNT_EMAIL.indexOf('YOUR_SERVICE_ACCOUNT') === -1 &&
-      GOOGLE_PRIVATE_KEY_PEM &&
-      GOOGLE_PRIVATE_KEY_PEM.indexOf('PASTE_YOUR_PRIVATE_KEY_HERE') === -1 &&
+      GOOGLE_OAUTH_CLIENT_ID &&
+      GOOGLE_OAUTH_CLIENT_ID.indexOf('YOUR_') === -1 &&
       GOOGLE_DRIVE_FOLDER_ID &&
       GOOGLE_DRIVE_FOLDER_ID !== 'YOUR_SHARED_FOLDER_ID_HERE'
     );
   }
 
-  function base64UrlFromString(str) {
-    return btoa(unescape(encodeURIComponent(str))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  }
-  function base64UrlFromBuffer(buf) {
-    let binary = '';
-    const bytes = new Uint8Array(buf);
-    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  function isSignedIn() {
+    const now = Math.floor(Date.now() / 1000);
+    return !!(cachedToken && cachedToken.exp > now + 60);
   }
 
-  async function importPrivateKey() {
-    if (cachedKey) return cachedKey;
-    const pemBody = GOOGLE_PRIVATE_KEY_PEM.replace(/-----BEGIN PRIVATE KEY-----/, '')
-      .replace(/-----END PRIVATE KEY-----/, '')
-      .replace(/\s+/g, '');
-    const binaryDer = Uint8Array.from(atob(pemBody), (c) => c.charCodeAt(0));
-    cachedKey = await crypto.subtle.importKey(
-      'pkcs8',
-      binaryDer.buffer,
-      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
-      false,
-      ['sign']
-    );
-    return cachedKey;
+  function signOut() {
+    if (cachedToken && cachedToken.token && window.google && google.accounts && google.accounts.oauth2) {
+      try { google.accounts.oauth2.revoke(cachedToken.token, () => {}); } catch (e) {}
+    }
+    cachedToken = null;
+    renderStatus();
   }
 
-  /* Signs a short-lived JWT with the service-account private key and
-     exchanges it for a Google OAuth access token — the standard
-     "server-to-server" flow, run here entirely client-side. */
-  async function getAccessToken() {
+  function ensureGisLoaded() {
+    return new Promise((resolve, reject) => {
+      if (window.google && window.google.accounts && window.google.accounts.oauth2) return resolve();
+      let tries = 0;
+      const iv = setInterval(() => {
+        tries++;
+        if (window.google && window.google.accounts && window.google.accounts.oauth2) {
+          clearInterval(iv);
+          resolve();
+        } else if (tries > 100) {
+          clearInterval(iv);
+          reject(new Error('Google Sign-In script load nahi hua — internet check karein'));
+        }
+      }, 100);
+    });
+  }
+
+  /* Uses Google Identity Services (GIS) to sign the user into their own
+     Google account and get a short-lived Drive access token. This
+     replaces the old service-account flow so backups go into the
+     signed-in user's own Google Drive (their own storage quota). The
+     token is kept in memory only (never written to disk) and a fresh
+     one is requested — with a visible Google sign-in prompt the first
+     time, silently after that — whenever it is missing or expired. */
+  async function getAccessToken(interactive) {
     const now = Math.floor(Date.now() / 1000);
     if (cachedToken && cachedToken.exp > now + 60) return cachedToken.token;
-
-    const header = { alg: 'RS256', typ: 'JWT' };
-    const claims = {
-      iss: GOOGLE_SERVICE_ACCOUNT_EMAIL,
-      scope: GOOGLE_DRIVE_SCOPE,
-      aud: GOOGLE_TOKEN_URL,
-      exp: now + 3600,
-      iat: now,
-    };
-    const unsigned = base64UrlFromString(JSON.stringify(header)) + '.' + base64UrlFromString(JSON.stringify(claims));
-    const key = await importPrivateKey();
-    const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(unsigned));
-    const jwt = unsigned + '.' + base64UrlFromBuffer(sig);
-
-    const res = await fetch(GOOGLE_TOKEN_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body:
-        'grant_type=' +
-        encodeURIComponent('urn:ietf:params:oauth:grant-type:jwt-bearer') +
-        '&assertion=' +
-        encodeURIComponent(jwt),
+    await ensureGisLoaded();
+    return new Promise((resolve, reject) => {
+      try {
+        const client = google.accounts.oauth2.initTokenClient({
+          client_id: GOOGLE_OAUTH_CLIENT_ID,
+          scope: GOOGLE_DRIVE_SCOPE,
+          callback: (resp) => {
+            if (!resp || resp.error) {
+              reject(new Error('Google sign-in cancelled/failed' + (resp && resp.error ? ' (' + resp.error + ')' : '')));
+              return;
+            }
+            cachedToken = { token: resp.access_token, exp: now + (Number(resp.expires_in) || 3500) };
+            renderStatus();
+            resolve(cachedToken.token);
+          },
+          error_callback: (err) => {
+            reject(new Error('Google sign-in failed: ' + (err && err.type ? err.type : 'unknown')));
+          },
+        });
+        client.requestAccessToken({ prompt: interactive ? 'consent' : '' });
+      } catch (err) {
+        reject(err);
+      }
     });
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      throw new Error('Google auth failed (' + res.status + ') ' + errText.slice(0, 150));
-    }
-    const data = await res.json();
-    cachedToken = { token: data.access_token, exp: now + (data.expires_in || 3600) };
-    return cachedToken.token;
   }
 
   /* ---------------- Device role (per-device, NOT part of Backup/Restore data) ---------------- */
@@ -11957,6 +11934,16 @@ const CloudBackupUI = (() => {
       Utils.toast('Google Drive abhi configure nahi hua', 'error');
       return;
     }
+    if (!isSignedIn()) {
+      try {
+        Utils.toast('Pehle Google sign-in karein…');
+        await getAccessToken(true);
+      } catch (err) {
+        Utils.toast('Sign-in zaroori hai: ' + err.message, 'error');
+        renderStatus();
+        return;
+      }
+    }
     try {
       Utils.toast('Uploading backup to Google Drive…');
       const data = await DB.DataStore.exportAll();
@@ -12009,6 +11996,16 @@ const CloudBackupUI = (() => {
     if (!isConfigured()) {
       Utils.toast('Google Drive abhi configure nahi hua', 'error');
       return;
+    }
+    if (!isSignedIn()) {
+      try {
+        Utils.toast('Pehle Google sign-in karein…');
+        await getAccessToken(true);
+      } catch (err) {
+        Utils.toast('Sign-in zaroori hai: ' + err.message, 'error');
+        renderStatus();
+        return;
+      }
     }
     let items;
     try {
@@ -12103,6 +12100,12 @@ const CloudBackupUI = (() => {
     document.getElementById('cloudStatusDot').className = 'cloud-dot ' + (configured ? 'on' : 'off');
     document.getElementById('cloudStatusText').textContent = configured ? 'Google Drive: Ready' : 'Not configured';
 
+    const signedIn = isSignedIn();
+    const signInBadge = document.getElementById('cloudSignInStatus');
+    signInBadge.textContent = signedIn ? '✅ Signed in' : 'Not signed in';
+    signInBadge.className = 'role-badge ' + (signedIn ? 'master' : 'unset');
+    document.getElementById('cloudSignInBtn').textContent = signedIn ? 'Switch / Sign out' : 'Sign in with Google';
+
     const role = getDeviceRole();
     const badge = document.getElementById('cloudRoleBadge');
     badge.textContent = role === 'master' ? 'Master' : role === 'secondary' ? 'Secondary' : 'Not Set';
@@ -12117,8 +12120,30 @@ const CloudBackupUI = (() => {
     document.getElementById('cloudLastBackupLabel').textContent = last ? Utils.formatDateTime(last) : 'Never';
   }
 
+  async function handleSignInClick() {
+    if (isSignedIn()) {
+      signOut();
+      Utils.toast('Signed out of Google');
+      return;
+    }
+    if (!isConfigured()) {
+      Utils.toast('Google Drive abhi configure nahi hua', 'error');
+      return;
+    }
+    try {
+      Utils.toast('Google sign-in khul raha hai…');
+      await getAccessToken(true);
+      Utils.toast('✅ Signed in with Google');
+    } catch (err) {
+      console.error(err);
+      Utils.toast('Sign-in failed: ' + err.message, 'error');
+    }
+    renderStatus();
+  }
+
   function init() {
     document.getElementById('cloudRoleBtn').addEventListener('click', promptSetDeviceRole);
+    document.getElementById('cloudSignInBtn').addEventListener('click', handleSignInClick);
     document.getElementById('cloudBackupBtn').addEventListener('click', cloudBackupNow);
     document.getElementById('cloudRestoreBtn').addEventListener('click', openRestoreModal);
     renderStatus();
