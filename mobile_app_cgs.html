@@ -11753,50 +11753,39 @@ const BackupUI = (() => {
 
 
 /* ============================================================
-   CloudBackupUI — Google Drive Cloud Backup (Service Account)
+   CloudBackupUI — Google Drive Cloud Backup (User Sign-In)
    ------------------------------------------------------------
    SETUP REQUIRED before this works:
-   1. Google Cloud Console -> your project -> the Service Account
-      you already created -> "Keys" -> the JSON key you downloaded
-      has two fields you need: "client_email" and "private_key".
-   2. Paste that email into GOOGLE_SERVICE_ACCOUNT_EMAIL below, and
-      the private_key value (keep the \n line breaks exactly as in
-      the JSON file) into GOOGLE_PRIVATE_KEY_PEM below.
-   3. In Google Drive (a normal school Google account), create ONE
-      folder for backups only, e.g. "CGS Finance Backups".
-   4. Share that folder with the service account's client_email as
-      "Editor". Do NOT share your whole Drive — only this folder.
-   5. Open that folder in the browser and copy the Folder ID from
-      the URL: https://drive.google.com/drive/folders/<FOLDER_ID>
-      Paste it into GOOGLE_DRIVE_FOLDER_ID below.
+   1. Google Cloud Console -> APIs & Services -> Credentials ->
+      Create Credentials -> OAuth client ID -> Web application.
+   2. Add this site's origin (e.g. https://yourname.github.io) under
+      "Authorized JavaScript origins", then Create.
+   3. Paste the resulting Client ID into GOOGLE_OAUTH_CLIENT_ID below.
 
-   ⚠️ SECURITY NOTE: the private key below lives inside this HTML
-   file in plain text. Anyone who has this file can extract the key
-   and get full Editor access to the shared backup folder (that is
-   why step 4 restricts sharing to ONE dedicated folder, not the
-   whole Drive). Do not host this file publicly — keep it only on
-   the school's own devices/private server.
+   That's it — no manual Drive folder or sharing needed. On first use,
+   each device's user signs in with their own Google account (button
+   in the app), and the app auto-creates/reuses a "CGS Finance
+   Backups" folder in THAT account's own Drive (using the narrow
+   drive.file scope, which only grants access to files the app itself
+   created). Any device signing in with the same Google account can
+   see the same folder and its backups.
 
-   Until the three values below are filled in, the Cloud Backup
-   card shows a setup warning and stays disabled — nothing else in
-   the app is affected.
+   Until GOOGLE_OAUTH_CLIENT_ID is filled in, the Cloud Backup card
+   shows a setup warning and stays disabled — nothing else in the
+   app is affected.
    ============================================================ */
 const GOOGLE_OAUTH_CLIENT_ID = '1099157820837-6ri4v0f6mn4e08rj13t4p9rmvm5rjphb.apps.googleusercontent.com';
-const GOOGLE_DRIVE_FOLDER_ID = '1TfXMVJuwDtWz3SqnLKTJ5Mmul6rP6dC0';
-const GOOGLE_DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
+const GOOGLE_DRIVE_FOLDER_NAME = 'CGS Finance Backups';
+const GOOGLE_DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const GOOGLE_DRIVE_API = 'https://www.googleapis.com/drive/v3';
 const GOOGLE_DRIVE_UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3';
 
 const CloudBackupUI = (() => {
   let cachedToken = null; // { token, exp }
+  let cachedFolderId = null; // Drive folder id, resolved/created lazily per session
 
   function isConfigured() {
-    return !!(
-      GOOGLE_OAUTH_CLIENT_ID &&
-      GOOGLE_OAUTH_CLIENT_ID.indexOf('YOUR_') === -1 &&
-      GOOGLE_DRIVE_FOLDER_ID &&
-      GOOGLE_DRIVE_FOLDER_ID !== 'YOUR_SHARED_FOLDER_ID_HERE'
-    );
+    return !!(GOOGLE_OAUTH_CLIENT_ID && GOOGLE_OAUTH_CLIENT_ID.indexOf('YOUR_') === -1);
   }
 
   function isSignedIn() {
@@ -11809,6 +11798,7 @@ const CloudBackupUI = (() => {
       try { google.accounts.oauth2.revoke(cachedToken.token, () => {}); } catch (e) {}
     }
     cachedToken = null;
+    cachedFolderId = null;
     renderStatus();
   }
 
@@ -11884,11 +11874,45 @@ const CloudBackupUI = (() => {
     return (s || 'device').replace(/[^a-zA-Z0-9-]+/g, '').slice(0, 24) || 'device';
   }
 
-  /* ---------------- Google Drive helpers (single shared folder only) ---------------- */
+  /* ---------------- Google Drive helpers ----------------
+     With the drive.file scope, the app can only see files/folders it
+     itself created (or that were opened via a picker). So instead of
+     a manually-shared folder ID, the app finds-or-creates its own
+     "CGS Finance Backups" folder by name the first time it's needed.
+     Once created under a given Google account, every device that
+     signs in with that same account and this same app can see it
+     again (Drive remembers the per-file grant). ---------------- */
+  async function getOrCreateBackupFolder() {
+    if (cachedFolderId) return cachedFolderId;
+    const token = await getAccessToken();
+    const q = encodeURIComponent(
+      `name='${GOOGLE_DRIVE_FOLDER_NAME}' and mimeType='application/vnd.google-apps.folder' and trashed=false`
+    );
+    const res = await fetch(`${GOOGLE_DRIVE_API}/files?q=${q}&fields=files(id,name)`, {
+      headers: { Authorization: 'Bearer ' + token },
+    });
+    if (!res.ok) throw new Error('Could not check Drive folder (' + res.status + ')');
+    const data = await res.json();
+    if (data.files && data.files.length) {
+      cachedFolderId = data.files[0].id;
+      return cachedFolderId;
+    }
+    const createRes = await fetch(`${GOOGLE_DRIVE_API}/files?fields=id`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: GOOGLE_DRIVE_FOLDER_NAME, mimeType: 'application/vnd.google-apps.folder' }),
+    });
+    if (!createRes.ok) throw new Error('Could not create Drive folder (' + createRes.status + ')');
+    const created = await createRes.json();
+    cachedFolderId = created.id;
+    return cachedFolderId;
+  }
+
   async function uploadToDrive(filename, jsonStr) {
     const token = await getAccessToken();
+    const folderId = await getOrCreateBackupFolder();
     const boundary = '-------cgsbackup' + Date.now();
-    const metadata = { name: filename, parents: [GOOGLE_DRIVE_FOLDER_ID], mimeType: 'application/json' };
+    const metadata = { name: filename, parents: [folderId], mimeType: 'application/json' };
     const body =
       `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n` +
       `--${boundary}\r\nContent-Type: application/json\r\n\r\n${jsonStr}\r\n` +
@@ -11904,7 +11928,8 @@ const CloudBackupUI = (() => {
 
   async function listDriveBackups() {
     const token = await getAccessToken();
-    const q = encodeURIComponent(`'${GOOGLE_DRIVE_FOLDER_ID}' in parents and trashed = false and name contains '.json'`);
+    const folderId = await getOrCreateBackupFolder();
+    const q = encodeURIComponent(`'${folderId}' in parents and trashed = false and name contains '.json'`);
     const res = await fetch(
       `${GOOGLE_DRIVE_API}/files?q=${q}&fields=files(id,name,createdTime,modifiedTime,size)&orderBy=createdTime desc&pageSize=200`,
       { headers: { Authorization: 'Bearer ' + token } }
